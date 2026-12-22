@@ -1,0 +1,57 @@
+# Synthetic reproduction: same triggers, job conditions and check names as the real pipeline, echo-only steps.
+name: CI
+on:
+  pull_request_review:
+    types: [submitted]
+  pull_request:
+    branches: [ "master" ]
+    types: [opened, reopened, synchronize, ready_for_review]
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}-${{ github.event.review.state == 'approved' && github.event.pull_request.head.sha || github.run_id }}
+  cancel-in-progress: false
+jobs:
+  gate:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    name: Approved PR
+    steps:
+    - run: echo gate
+  credo:
+    needs: gate
+    if: |
+      !cancelled() && github.event.pull_request.draft == false && github.event.review.state == 'approved'
+    runs-on: ubuntu-latest
+    name: Credo
+    strategy:
+      matrix:
+        otp: ['28.5.0.3']
+        elixir: ['1.19.5']
+    steps:
+    - run: sleep 20
+  test:
+    needs: gate
+    if: |
+      !cancelled() && github.event.pull_request.draft == false && github.event.review.state == 'approved'
+    runs-on: ubuntu-latest
+    name: Tests
+    strategy:
+      matrix:
+        otp: ['28.5.0.3']
+        elixir: ['1.19.5']
+        partition: [1, 2]
+    steps:
+    - run: sleep 20
+  required:
+    needs: [gate, credo, test]
+    if: |
+      always() && github.event.pull_request.draft == false && github.event.review.state == 'approved'
+    runs-on: ubuntu-latest
+    name: Test on OTP ${{matrix.otp}} / Elixir ${{matrix.elixir}}
+    strategy:
+      matrix:
+        otp: ['28.5.0.3']
+        elixir: ['1.19.5']
+    steps:
+    - run: test "${{ needs.credo.result }}" = success && test "${{ needs.test.result }}" = success
